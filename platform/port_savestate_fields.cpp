@@ -36,7 +36,7 @@
 // order. A reader skips a class whose fingerprint it does not have (the headers or the
 // saved fields changed)
 // and the whole block when the policy below differs, so an old save falls back to the
-// restore the other tags do.
+// restore the other tags do. Policy 8 blocks (2.0.x) are still read (BlockMatches).
 //
 // Saved: the plain kinds (bool, int, float, bitfield, math), pod structs, and uids, which
 // go by the editor id of the object they name (the player by a mark of its own). A uid
@@ -838,9 +838,29 @@ uint64_t BlockFingerprint(const PortSchemaClass& cls) {
   return found != sFingerprints.end() ? found->second : ComputeBlockFingerprint(cls);
 }
 
+// Fork: policy 8 (every 2.0.x state) wrote each class's plain schema fingerprint, without
+// the saved fields. Its blocks are read with this build's SavedField when the class's
+// saved-field list is still the one policy 8 had; a class whose list changed since then
+// is listed here and its old block skipped, never read one field off.
+constexpr uint32_t kFieldPolicyPlain = 8;
+
+bool SavedFieldsChangedSincePlainPolicy(const PortSchemaClass& cls) {
+  // #279: x148_25_camSubmerged left out (upstream 20bb892e0).
+  return std::strcmp(cls.name, "CScriptTrigger") == 0;
+}
+
+bool ReadablePolicy(uint32_t policy) { return policy == kFieldPolicy || policy == kFieldPolicyPlain; }
+
+// Whether a block written under `policy` with `fingerprint` is `cls`'s.
+bool BlockMatches(const PortSchemaClass& cls, uint32_t policy, uint64_t fingerprint) {
+  if (policy == kFieldPolicyPlain)
+    return !SavedFieldsChangedSincePlainPolicy(cls) && cls.fingerprint == fingerprint;
+  return BlockFingerprint(cls) == fingerprint;
+}
+
 // One pass over the classes of a kTagFields block (GetField's `pass`).
 int ApplyClasses(CStateManager& mgr, CEntity& ent, const std::vector< const PortSchemaClass* >& chain,
-                 int classes, BlockReader& r, int pass) {
+                 uint32_t policy, int classes, BlockReader& r, int pass) {
   int set = 0;
   for (int c = 0; c < classes && r.ok; ++c) {
     const uint64_t lo = r.U32();
@@ -850,7 +870,7 @@ int ApplyClasses(CStateManager& mgr, CEntity& ent, const std::vector< const Port
       break;
     const PortSchemaClass* cls = nullptr;
     for (const PortSchemaClass* k : chain)
-      if (BlockFingerprint(*k) == fingerprint)
+      if (BlockMatches(*k, policy, fingerprint))
         cls = k;
     const size_t end = r.pos + len;
     if (cls != nullptr) {
@@ -913,7 +933,8 @@ int ApplyEntityFields(CStateManager& mgr, CEntity& ent, const std::string& data)
   if (!Enabled())
     return 0;
   BlockReader r(data);
-  if (r.U32() != kFieldPolicy || !r.ok)
+  const uint32_t policy = r.U32();
+  if (!r.ok || !ReadablePolicy(policy))
     return 0;
   const std::vector< const PortSchemaClass* > chain = Chain(ent);
   const int classes = r.U8();
@@ -930,7 +951,7 @@ int ApplyEntityFields(CStateManager& mgr, CEntity& ent, const std::string& data)
     // Entering a saved state may delete the enemy (an enemy told to go away).
     if (i >= 2 && (mgr.ObjectById(uid) != &ent || ent.IsInGraveyard()))
       break;
-    set += ApplyClasses(mgr, ent, chain, classes, r, passes[i]);
+    set += ApplyClasses(mgr, ent, chain, policy, classes, r, passes[i]);
   }
   return set;
 }
@@ -939,7 +960,8 @@ bool EntityFieldsCover(CEntity& ent, const std::string& data) {
   if (!Enabled())
     return false;
   BlockReader r(data);
-  if (r.U32() != kFieldPolicy || !r.ok)
+  const uint32_t policy = r.U32();
+  if (!r.ok || !ReadablePolicy(policy))
     return false;
   const std::vector< const PortSchemaClass* > chain = Chain(ent);
   const int classes = r.U8();
@@ -951,7 +973,7 @@ bool EntityFieldsCover(CEntity& ent, const std::string& data) {
     if (!r.ok || r.bytes.size() - r.pos < len)
       return false;
     for (const PortSchemaClass* k : chain)
-      if (BlockFingerprint(*k) == fingerprint)
+      if (BlockMatches(*k, policy, fingerprint))
         ++matched;
     r.pos += len;
   }
