@@ -944,10 +944,12 @@
   default; Tracker page: Off, Seen, Rooms, All; the pause row cycles Off, Seen
   and All, with Rooms shown as the third value when set elsewhere): All draws a
   plain white dot on the map and minimap for every pickup not yet collected, in
-  rooms the map shows; Seen draws the dot only once you have looked at that
+  rooms the map shows (a secret room that a map station doesn't show, such as
+  Quarantine Monitor, gets its dot once the map station has been used); Seen draws the dot only once you have looked at that
   pickup for half a second (within 40 units, in the middle half of the view,
   with a clear line from the eye; see-through surfaces such as gratings don't
-  block it; kept per save, `pickups seen`); Rooms draws no dots but tints the rooms that
+  block it; kept per save, `pickups seen`), and a collected pickup always counts
+  as seen, so its collected mark shows however fast it was grabbed; Rooms draws no dots but tints the rooms that
   still hold an uncollected pickup amber. An old saved `1` stays All. In Seen,
   Map stations show pickups (`map_station_pickups`, on by default) also marks
   every pickup in the rooms a map station has mapped (or a hint, or Reveal map,
@@ -1209,7 +1211,8 @@ other `X:\Users\<name>`: `X:\Users\<user>`); the
   Studio). `MP_CRASH_TEST=segv|abort` crashes on purpose at startup to check it.
 - Save states (F1 > Save states): eight slots in `savestates/` under the pref
   folder (`slot<N>.mpss`). F5 saves to the selected slot and F9 loads it
-  (`savestate_hotkeys`, on by default). A state holds the whole game save
+  (`savestate_hotkeys`, on by default). The selected slot is kept between
+  launches (`state_slot`, 1-8). A state holds the whole game save
   (items, ammo, doors, pickups, map, scans, world layers) plus Samus's room,
   position, facing and morph ball state; loading reloads that world and puts
   her back. The room marks and the seen pickups come with it, whatever the
@@ -1771,8 +1774,10 @@ headers, applies the same rule to its own on/off variables (`MP_LOG_COPY_TEX`,
 
 - `MP_WATCHDOG=0`: no stall watchdog. On by default: with no frame for 5, 15, 30
   and 60 s it logs where the main and render threads are, the main thread's stack
-  at 5 and 30 s, and on Android a logcat dump. `MP_WATCHDOG_TEST_STALL=<frame>`
-  sleeps 8 s on that frame and `MP_WATCHDOG_TEST_THROW=<frame>` throws an exception
+  at 5 and 30 s, and on Android a logcat dump. A shorter freeze, a frame of 1 to
+  5 s, gets one `watchdog: a frame took` line naming where both threads were half a
+  second in (up to 200 a run). `MP_WATCHDOG_TEST_STALL=<frame>`
+  sleeps 8 s on that frame (`MP_WATCHDOG_TEST_STALL_MS` sets the length) and `MP_WATCHDOG_TEST_THROW=<frame>` throws an exception
   there, to test it and the crash report.
 - `MP_HEAP_CHECK=1`: deep checks of the game
   heap's block links on every normal-heap free and of each frame's delayed deletions (queued
